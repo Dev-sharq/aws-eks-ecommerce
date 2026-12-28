@@ -1,6 +1,12 @@
-# E-commerce infrastructure on Amazon EKS
+# S-Mart · E-commerce infrastructure on Amazon EKS
 
 An AWS DevOps project for deploying a private product catalog and order API. The operational goals are repeatable releases, least-privilege data access and recovery from a failed rollout. **Status: manifests prepared, AWS validation pending.**
+
+## Marketplace workload
+
+S-Mart is a private marketplace demo inspired by Amazon and Flipkart. The storefront at `/` supports product search, category filters, fictional sellers and a multi-item cart. Checkout submits one synthetic order to DynamoDB. The API calculates prices from the server catalog and accepts up to 20 units per product. No payments or deliveries occur.
+
+During AWS acceptance testing, add one mug and one tote. Verify the $37 total and confirm both line items appear under the returned order ID. The cart lives in browser memory. Seller accounts, inventory reservations and fulfillment are outside this demo.
 
 ## Architecture
 

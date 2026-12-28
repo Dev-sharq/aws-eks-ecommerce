@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>S-Mart · Marketplace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#19254a;font:16px system-ui}
+header{background:#182345;color:white;padding:20px 6%;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+strong{font-size:28px;letter-spacing:-1px}input,button,select{font:inherit;padding:11px 15px;border:0;border-radius:9px}
+input{flex:1;min-width:190px}button{background:#ffcf56;color:#182345;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}main{width:88%;max-width:1240px;margin:32px auto;display:grid;grid-template-columns:1fr 310px;gap:24px}
+nav,footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h1,h2{margin:0 0 14px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;margin-top:18px}
+article,aside{background:white;padding:20px;border-radius:16px}aside{align-self:start}
+figure{margin:0;text-align:center;font-size:64px;background:#eff2fc;padding:24px;border-radius:12px}
+article:nth-child(even) figure{background:#fff3df}small{color:#53607c}footer{margin-top:16px}
+aside button{padding:7px 12px}#buy{width:100%;padding:14px;background:#234dd2;color:white}
+#message{overflow-wrap:anywhere} @media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header><strong>S-Mart</strong><input type="search" placeholder="Search products or sellers" aria-label="Search products or sellers">
+<a href="#cart" style="color:white">Cart (<span id="count">0</span>)</a></header>
+<main><div><nav><h1>Shop the marketplace</h1><select aria-label="Category"><option value="">All categories</option></select></nav>
+<section>Loading catalog…</section></div>
+<aside id="cart"><h2>Your cart</h2><div id="lines"></div><p id="total"></p>
+<button id="buy" disabled>Place demo order</button><p role="status" id="message"></p>
+<small>Demo only · No payment or shipping</small></aside></main>
+<script>
+const $ = s => document.querySelector(s)
+const money = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD'})
+let products={}, cart={}, busy=false
+function add(parent,tag,text){
+  const el=document.createElement(tag)
+  el.textContent=text
+  parent.append(el)
+  return el
+}
+function control(parent,sku,delta,label){
+  const button=add(parent,'button',label)
+  button.disabled=busy || (delta>0 && cart[sku]===20)
+  button.setAttribute('aria-label',(delta>0?'Add ':'Remove ')+products[sku].name)
+  button.onclick=()=>{
+    cart[sku]=(cart[sku]||0)+delta
+    if(!cart[sku]) delete cart[sku]
+    $('#message').textContent=''
+    render()
+  }
+}
+function render(){
+  const grid=$('section'), lines=$('#lines'), filter=$('select').value
+  grid.replaceChildren()
+  for(const [sku,p] of Object.entries(products)){
+    if(filter && filter!==p.category) continue
+    if(!(p.name+' '+p.seller).toLowerCase().includes($('input').value.trim().toLowerCase())) continue
+    const card=add(grid,'article','')
+    add(card,'figure',p.icon)
+    add(card,'h3',p.name)
+    add(card,'small','Sold by '+p.seller)
+    const row=add(card,'footer','')
+    add(row,'b',money(p.cents))
+    control(row,sku,1,'Add to cart')
+  }
+  if(!grid.children.length) grid.textContent='No matches. Try another search.'
+  lines.replaceChildren()
+  let total=0,count=0
+  for(const [sku,qty] of Object.entries(cart)){
+    const p=products[sku]
+    total+=p.cents*qty
+    count+=qty
+    add(lines,'p',p.name+' · '+money(p.cents*qty))
+    control(lines,sku,-1,'−')
+    add(lines,'span',' '+qty+' ')
+    control(lines,sku,1,'+')
+  }
+  if(!count) lines.textContent='Your cart is empty.'
+  $('#count').textContent=count
+  $('#total').textContent='Total · '+money(total)
+  $('#buy').disabled=busy||!count
+}
+$('#buy').onclick=async()=>{
+  busy=true
+  render()
+  $('#message').textContent='Submitting…'
+  try{
+    const items=Object.entries(cart).map(([sku,quantity])=>({sku,quantity}))
+    const response=await fetch('/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})})
+    if(!response.ok) throw Error()
+    const order=await response.json()
+    cart={}
+    $('#message').textContent='Demo order placed · '+money(order.totalCents)+' · '+order.orderId
+  }catch{$('#message').textContent='Order unconfirmed. Check order storage before retrying.'}
+  finally{busy=false;render()}
+}
+fetch('/products').then(r=>r.json()).then(data=>{
+  products=data.products
+  for(const category of new Set(Object.values(products).map(p=>p.category))) add($('select'),'option',category)
+  $('input').oninput=render
+  $('select').onchange=render
+  render()
+}).catch(()=>{$('section').textContent='Catalog unavailable. Reload to retry.'})
+</script></html>
