@@ -1,0 +1,70 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RELEASE to publish an image and request deployment approval
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: smart-production
+  cancel-in-progress: false
+env:
+  AWS_REGION: us-east-1
+  AWS_EC2_METADATA_DISABLED: 'true'
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'RELEASE' && vars.RELEASE_ENABLED == 'true'
+    uses: ./.github/workflows/verify.yml
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build reviewed commit
+        run: docker build --platform linux/amd64 -t smart:release app
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: publish-${{ github.run_id }}
+      - name: Publish immutable image and check ECR scan
+        id: image
+        env:
+          ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+        run: bash scripts/publish.sh
+  deploy:
+    name: Deploy
+    needs: publish
+    environment: production
+    runs-on: smart-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: deploy-${{ github.run_id }}
+      - name: Apply approved digest and verify rollout
+        env:
+          ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: bash scripts/deploy.sh

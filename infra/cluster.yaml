@@ -1,27 +1,110 @@
-apiVersion: eksctl.io/v1alpha5
-kind: ClusterConfig
-metadata:
-  name: commerce
-  region: us-east-1
-vpc:
-  cidr: 10.60.0.0/16
-  nat:
-    gateway: Single
-  clusterEndpoints:
-    privateAccess: true
-    publicAccess: false
-managedNodeGroups:
-  - name: storefront
-    instanceType: t3.large
-    privateNetworking: true
-    minSize: 2
-    desiredCapacity: 2
-    maxSize: 4
-    volumeEncrypted: true
-    disableIMDSv1: true
-    disablePodIMDS: true
-addons:
-  - name: eks-pod-identity-agent
-cloudWatch:
-  clusterLogging:
-    enableTypes: ["api", "audit", "authenticator"]
+AWSTemplateFormatVersion: '2010-09-09'
+Description: S-Mart private EKS API and one managed node group per zone
+Parameters:
+  KubernetesVersion:
+    Type: String
+    AllowedPattern: '1\.[0-9]+'
+Resources:
+  ControlRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: eks.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+  ControlLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/eks/commerce/cluster
+      RetentionInDays: 14
+  Cluster:
+    Type: AWS::EKS::Cluster
+    DependsOn: ControlLogs
+    Properties:
+      Name: commerce
+      Version: !Ref KubernetesVersion
+      RoleArn: !GetAtt ControlRole.Arn
+      AccessConfig:
+        AuthenticationMode: API
+        BootstrapClusterCreatorAdminPermissions: true
+      ResourcesVpcConfig:
+        EndpointPrivateAccess: true
+        EndpointPublicAccess: false
+        SubnetIds:
+          - !ImportValue smart-PrivateA
+          - !ImportValue smart-PrivateB
+      Logging:
+        ClusterLogging:
+          EnabledTypes:
+            - {Type: api}
+            - {Type: audit}
+            - {Type: authenticator}
+  PrivateApi:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt Cluster.ClusterSecurityGroupId
+      SourceSecurityGroupId: !ImportValue smart-Management
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+  WorkerTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 30
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+  WorkersA:
+    Type: AWS::EKS::Nodegroup
+    Properties:
+      ClusterName: !Ref Cluster
+      NodeRole: !GetAtt WorkerRole.Arn
+      Subnets: [!ImportValue smart-PrivateA]
+      InstanceTypes: [t3.large]
+      AmiType: AL2023_x86_64_STANDARD
+      ScalingConfig: {MinSize: 1, DesiredSize: 1, MaxSize: 2}
+      LaunchTemplate:
+        Id: !Ref WorkerTemplate
+        Version: !GetAtt WorkerTemplate.LatestVersionNumber
+  WorkersB:
+    Type: AWS::EKS::Nodegroup
+    Properties:
+      ClusterName: !Ref Cluster
+      NodeRole: !GetAtt WorkerRole.Arn
+      Subnets: [!ImportValue smart-PrivateB]
+      InstanceTypes: [t3.large]
+      AmiType: AL2023_x86_64_STANDARD
+      ScalingConfig: {MinSize: 1, DesiredSize: 1, MaxSize: 2}
+      LaunchTemplate:
+        Id: !Ref WorkerTemplate
+        Version: !GetAtt WorkerTemplate.LatestVersionNumber
+  PodIdentityAgent:
+    Type: AWS::EKS::Addon
+    DependsOn: [WorkersA, WorkersB]
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: eks-pod-identity-agent

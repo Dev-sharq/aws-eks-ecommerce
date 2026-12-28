@@ -1,0 +1,33 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: store-release
+  namespace: commerce
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["store"]
+    verbs: ["get", "patch", "watch", "list"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: store-release
+  namespace: commerce
+subjects:
+  - kind: Group
+    name: smart-release
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: store-release
+  apiGroup: rbac.authorization.k8s.io

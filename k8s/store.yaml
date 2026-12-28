@@ -1,16 +1,3 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: commerce
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: store
-  namespace: commerce
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,6 +17,12 @@ spec:
     spec:
       serviceAccountName: store
       topologySpreadConstraints:
+        - maxSkew: 1
+          minDomains: 2
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app: store}
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
@@ -57,23 +50,3 @@ spec:
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: 500m, memory: 256Mi}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: store
-  namespace: commerce
-spec:
-  selector: {app: store}
-  ports:
-    - {port: 80, targetPort: http}
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: store
-  namespace: commerce
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels: {app: store}
