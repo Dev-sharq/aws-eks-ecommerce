@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Commerce image repository, order storage and EKS workload permissions
+Resources:
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: commerce/store
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+  Orders:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: commerce-orders
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+  StoreRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pods.eks.amazonaws.com
+            Action: ['sts:AssumeRole', 'sts:TagSession']
+            Condition:
+              StringEquals:
+                aws:RequestTag/kubernetes-namespace: commerce
+                aws:RequestTag/kubernetes-service-account: store
+                aws:RequestTag/eks-cluster-name: commerce
+      Policies:
+        - PolicyName: InsertOrder
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt Orders.Arn
+  StoreIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: commerce
+      Namespace: commerce
+      ServiceAccount: store
+      RoleArn: !GetAtt StoreRole.Arn
+Outputs:
+  Repository:
+    Value: !GetAtt Images.RepositoryUri

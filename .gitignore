@@ -1,0 +1,8 @@
+.env*
+*.pem
+*.key
+*.tfstate*
+.terraform/
+__pycache__/
+.kube/
+rendered/
