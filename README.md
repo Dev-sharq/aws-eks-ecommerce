@@ -1,61 +1,56 @@
-# S-Mart · E-commerce infrastructure on Amazon EKS
+# S-Mart · AWS infrastructure and delivery on Amazon EKS
 
-An AWS DevOps project for deploying a private product catalog and order API. The operational goals are repeatable releases, least-privilege data access and recovery from a failed rollout. **Status: manifests prepared, AWS validation pending.**
+[![Verify](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml)
 
-## Marketplace workload
+S-Mart is a DevOps portfolio project for delivering a private marketplace across two Availability Zones. The workload lets operators test catalog availability, image rollouts and order writes through a real application path.
 
-S-Mart is a private marketplace demo inspired by Amazon and Flipkart. The storefront at `/` supports product search, category filters, fictional sellers and a multi-item cart. Checkout submits one synthetic order to DynamoDB. The API calculates prices from the server catalog and accepts up to 20 units per product. No payments or deliveries occur.
-
-During AWS acceptance testing, add one mug and one tote. Verify the $37 total and confirm both line items appear under the returned order ID. The cart lives in browser memory. Seller accounts, inventory reservations and fulfillment are outside this demo.
+**Deployment status** — AWS provisioning and live acceptance tests are pending. Pushing code runs verification only. No workflow creates the platform on push.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  Git[GitHub] --> Runner[AWS deployment host]
-  Runner -->|Build and push| ECR[Amazon ECR]
-  Runner -->|Deploy by digest| EKS[Private EKS API]
-  EKS --> Workers[Managed nodes across private subnets]
-  ECR --> Workers
-  Client[In-cluster client] --> Service[ClusterIP service]
-  Service --> Pods[Store replicas]
-  Workers --> Pods
-  Pods -->|EKS Pod Identity| Orders[(DynamoDB orders)]
-  EKS --> Logs[CloudWatch control plane logs]
-```
+[![S-Mart architecture showing GitHub Actions, two public and two private subnets, isolated EKS workers and regional DynamoDB](docs/architecture.png)](docs/architecture.png)
 
-## Deployment plan
+[Full-resolution diagram](docs/architecture.png) · [Vector diagram](docs/architecture.svg) · [AWS deployment and recovery guide](docs/operations.md)
 
-1. Confirm the target account, region, budget and network access. The draft targets `us-east-1`. Use an AWS-hosted Linux deployment host with an IAM role, AWS CLI, eksctl, Docker, Git and kubectl. The private cluster endpoint requires VPC connectivity and DNS. Arrange connectivity before cluster creation or adapt the [cluster config](infra/cluster.yaml) to approved existing subnets.
-2. Review [eksctl configuration](infra/cluster.yaml) for two managed nodes, private networking, Pod Identity and audit logging. A single NAT gateway introduces an availability tradeoff.
-3. Provision [CloudFormation services](infra/services.yaml) after EKS is available. The workload role can insert orders only. Image tags are immutable and scanning runs on push.
-4. Review the [release script](scripts/release.sh) and [Kubernetes manifests](k8s/store.yaml). The script checks the approved account, builds the image, resolves its digest, applies the workload and waits for readiness.
+### Traffic and trust boundaries
 
-Run only on the approved AWS host after reviewing costs and network prerequisites.
+- **Networking.** The `10.60.0.0/16` VPC has one public and one private subnet per zone. Each private route table uses its own NAT gateway. No storefront ingress or public Kubernetes endpoint is configured.
+- **Compute.** Each zone has a managed node group with one encrypted, private t3.large worker by default. The store Deployment requires two zone domains. Its ClusterIP service sends HTTP traffic from port 80 to port 8080.
+- **Orders.** Both replicas use EKS Pod Identity to insert orders in the regional DynamoDB table. Only `PutItem` is granted to the workload. Point-in-time recovery is enabled. DynamoDB is outside the VPC and inside the AWS Region.
+- **Operations.** EKS API, authenticator and audit logs go to CloudWatch for 14 days. Application access logs go to container stdout. The disruption budget permits one voluntary disruption when both replicas are ready.
 
-```bash
-export AWS_REGION=us-east-1
-export EXPECTED_ACCOUNT=REPLACE_WITH_APPROVED_ACCOUNT_ID
-test "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED_ACCOUNT" || exit 1
-eksctl create cluster -f infra/cluster.yaml
-aws cloudformation deploy --stack-name commerce-services --template-file infra/services.yaml --capabilities CAPABILITY_IAM
-bash scripts/release.sh
-```
+## GitHub Actions
 
-## Operations and acceptance criteria
+| Stage | What happens | Evidence |
+| --- | --- | --- |
+| Source | Check out the selected commit. Releases require main. | Commit SHA |
+| Validate | Check CloudFormation, Kubernetes, workflows and shell syntax. Run containerized tests with no network. | [Verify workflow](.github/workflows/verify.yml) |
+| Build | Build the Linux amd64 image on a GitHub-hosted runner. | [Dockerfile](app/Dockerfile) |
+| Publish | Assume a dedicated OIDC role, push an immutable tag to ECR and wait for a scan. Critical findings block deployment. | [Publish script](scripts/publish.sh) |
+| Approve | A production reviewer checks the commit, digest and scan summary. | [Manual release workflow](.github/workflows/release.yml) |
+| Deploy | A single-job EC2 runner assumes a separate role, applies the digest and checks the private EKS rollout. | [Deployment script](scripts/deploy.sh) |
 
-Use `aws eks update-kubeconfig --name commerce` on the authorized host. Check `kubectl -n commerce get pods -o wide` for two ready replicas. Run the following from an API pod to exercise internal service discovery and write a synthetic order.
+Publishing and deployment require a manual dispatch and explicit enablement. Configure the protected GitHub environment before enabling releases. An operator starts the disposable runner after approval. This keeps AWS infrastructure creation separate from application delivery.
 
-```bash
-kubectl -n commerce exec deployment/store -- python -c 'import urllib.request as u; print(u.urlopen("http://store/products").read()); print(u.urlopen(u.Request("http://store/orders", data=b"{\"sku\":\"mug\",\"quantity\":2}", headers={"Content-Type":"application/json"})).read())'
-```
+## Infrastructure map
 
-Verify a 3,000-cent total and look up the returned order ID in DynamoDB with an authorized operator role. Delete one test pod and check replacement and order persistence. Record observed recovery time and events. The disruption budget covers voluntary evictions. Readiness checks the catalog independently of database availability.
+| Layer | Files |
+| --- | --- |
+| Subnets, routes, NAT and security groups | [Network](infra/network.yaml) |
+| Control plane, workers, Pod Identity agent and logs | [Cluster](infra/cluster.yaml) |
+| ECR, DynamoDB and workload IAM | [Services](infra/services.yaml) |
+| GitHub trust, EKS access and job isolation | [OIDC](infra/github.yaml) · [Runner](infra/runner.yaml) |
+| Namespace, Service, disruption budget and RBAC | [Platform](k8s/platform.yaml) · [Release access](k8s/release-access.yaml) |
+| Replicas, probes, resource limits and image substitution | [Deployment](k8s/store.yaml) |
 
-For failed rollouts, inspect `kubectl -n commerce describe deployment store` and `kubectl -n commerce get events --sort-by=.lastTimestamp`. Review rollout history before using `kubectl -n commerce rollout undo deployment/store`. A previous healthy revision is required.
+## Acceptance scenario
 
-## Boundaries and cleanup
+From inside the cluster, open the catalog or call `GET /products`. Submit one mug and one tote to `POST /orders`. The API should calculate **$37.00** and return an order ID. Confirm the DynamoDB item, replace one pod and verify that the order survives. Record actual timing and availability during the test.
 
-The API has no public ingress, payments or customer authentication. Each POST creates a new test order. Avoid automatic retries. No cloud resources are created by pushing this repository.
+The sample [storefront](app/index.html) supports search, seller listings and a browser cart. Orders are synthetic. The service does not authenticate customers, process payments or reserve inventory. Use private test traffic and avoid retrying unconfirmed orders.
 
-After the exercise, confirm account and cluster, remove the commerce namespace, preserve any required order data and empty the test ECR repository. Delete the commerce-services stack before deleting the commerce cluster with eksctl. Check remaining CloudWatch log groups and backups for charges.
+## Before provisioning
+
+Read the [operator guide](docs/operations.md) for prerequisites, stack order, release controls, troubleshooting and teardown. EKS, two NAT gateways, EC2 workers, storage and logs incur charges. Use an isolated AWS account and review change sets before execution.
+
+Diagram assets use the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), [GitHub mark](https://brand.github.com/foundations/logo) and [Kubernetes resource icons](https://github.com/kubernetes/community/tree/main/icons).

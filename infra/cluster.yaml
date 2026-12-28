@@ -1,6 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: S-Mart private EKS API and one managed node group per zone
 Parameters:
+  OperatorRoleArn:
+    Type: String
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:role/.+'
   KubernetesVersion:
     Type: String
     AllowedPattern: '1\.[0-9]+'
@@ -43,7 +46,7 @@ Resources:
       RoleArn: !GetAtt ControlRole.Arn
       AccessConfig:
         AuthenticationMode: API
-        BootstrapClusterCreatorAdminPermissions: true
+        BootstrapClusterCreatorAdminPermissions: false
       ResourcesVpcConfig:
         EndpointPrivateAccess: true
         EndpointPublicAccess: false
@@ -56,6 +59,15 @@ Resources:
             - {Type: api}
             - {Type: audit}
             - {Type: authenticator}
+  Operator:
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !Ref OperatorRoleArn
+      AccessPolicies:
+        - PolicyArn: arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy
+          AccessScope:
+            Type: cluster
   PrivateApi:
     Type: AWS::EC2::SecurityGroupIngress
     Properties:

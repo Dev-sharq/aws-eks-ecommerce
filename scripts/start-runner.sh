@@ -9,6 +9,7 @@ id=${1:?Pass the approved release workflow run ID}
 [[ "$id" =~ ^[0-9]+$ ]]
 run=$(gh api "repos/$repo/actions/runs/$id")
 jq -e '.head_branch=="main" and .event=="workflow_dispatch" and .path==".github/workflows/release.yml" and (.status=="in_progress" or .status=="queued")' <<< "$run" >/dev/null
+gh api "repos/$repo/actions/runs/$id/approvals" | jq -e 'any(.[]; .state=="approved" and any(.environments[]; .name=="production"))' >/dev/null
 key="$id-$(jq -r .run_attempt <<< "$run")"
 gh api "repos/$repo/actions/runs/$id/jobs" --jq '.jobs[] | select(.name=="Deploy" and .status=="queued") | .name' | grep -qx Deploy
 version=$(aws eks describe-cluster --name commerce --query cluster.version --output text)
