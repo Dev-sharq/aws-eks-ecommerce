@@ -16,16 +16,27 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Validate CloudFormation and Kubernetes
+      - name: Lint CloudFormation in us-east-1
         run: |
-          pip install cfn-lint
+          python -m pip install cfn-lint
           cfn-lint --regions us-east-1 --template infra/*.yaml
+      - name: Validate Kubernetes 1.36 manifests
+        run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+          "$(go env GOPATH)/bin/kubeconform" -kubernetes-version 1.36.0 -strict -summary k8s/*.yaml
+      - name: Check workflows and shell syntax
+        run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          "$(go env GOPATH)/bin/kubeconform" -strict -summary k8s/*.yaml
           "$(go env GOPATH)/bin/actionlint" -shellcheck=''
           for script in scripts/*.sh; do bash -n "$script"; done
-      - name: Build and test without AWS credentials
-        run: |
-          docker build -t smart:test app
-          docker run --network none --rm -i smart:test python - < tests/store_test.py
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Linux amd64 image
+        run: docker build --platform linux/amd64 -t smart:test app
+      - name: Run unit tests and read-only Gunicorn smoke test
+        run: bash scripts/check-image.sh smart:test

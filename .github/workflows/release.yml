@@ -15,8 +15,27 @@ env:
   AWS_REGION: us-east-1
   AWS_EC2_METADATA_DISABLED: 'true'
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require main, RELEASE and enabled AWS delivery
+        env:
+          ENABLED: ${{ vars.RELEASE_ENABLED }}
+          CONFIRM: ${{ inputs.confirm }}
+          ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+          PUBLISH: ${{ vars.PUBLISH_ROLE_ARN }}
+          DEPLOY: ${{ vars.DEPLOY_ROLE_ARN }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || "$CONFIRM" != RELEASE || "$ENABLED" != true ]]; then
+            echo "::error::Release requires main, RELEASE confirmation and RELEASE_ENABLED=true."
+            exit 1
+          fi
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$PUBLISH" == "arn:aws:iam::$ACCOUNT:role/"* && "$DEPLOY" == "arn:aws:iam::$ACCOUNT:role/"* ]]
+          [[ "$PUBLISH" != "$DEPLOY" ]]
   verify:
-    if: github.ref == 'refs/heads/main' && inputs.confirm == 'RELEASE' && vars.RELEASE_ENABLED == 'true'
+    needs: gate
     uses: ./.github/workflows/verify.yml
   publish:
     needs: verify
@@ -33,6 +52,8 @@ jobs:
           persist-credentials: false
       - name: Build reviewed commit
         run: docker build --platform linux/amd64 -t smart:release app
+      - name: Test exact release image before AWS authentication
+        run: bash scripts/check-image.sh smart:release
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.PUBLISH_ROLE_ARN }}

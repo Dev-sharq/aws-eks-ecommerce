@@ -35,7 +35,7 @@ Resources:
   Runner:
     Type: AWS::EC2::Instance
     Properties:
-      InstanceType: t3.medium
+      InstanceType: t3.small
       ImageId: !Ref Ami
       SubnetId: !ImportValue smart-PrivateA
       SecurityGroupIds: [!ImportValue smart-Management]
@@ -53,7 +53,7 @@ Resources:
           set -euo pipefail
           shutdown -h +45
           trap 'shutdown -h now' EXIT
-          dnf install -y git libicu krb5-libs openssl-libs
+          dnf install -y git jq libicu krb5-libs openssl-libs
           useradd -m release
           cd /home/release
           version=$(curl -fsSL https://dl.k8s.io/release/stable-${KubernetesVersion}.txt)

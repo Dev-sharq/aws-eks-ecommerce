@@ -15,3 +15,14 @@ if ! kubectl -n commerce rollout status deployment/store --timeout=6m; then
 fi
 actual=$(kubectl -n commerce get deployment store -o jsonpath='{.spec.template.spec.containers[0].image}')
 [[ "$actual" == "$image" ]]
+kubectl -n commerce get deployment store -o json | jq -e '
+  .status.observedGeneration == .metadata.generation and
+  .spec.replicas == 2 and .status.readyReplicas == 2 and
+  .status.updatedReplicas == 2 and .status.availableReplicas == 2' >/dev/null
+{
+  echo "### EKS rollout verified"
+  echo "Commit: $GITHUB_SHA"
+  echo "Digest: $DIGEST"
+  echo "Two updated store replicas are ready and available."
+  echo "Operator handoff: refresh static ALB targets and check browser health per docs/operations.md."
+} >> "$GITHUB_STEP_SUMMARY"
