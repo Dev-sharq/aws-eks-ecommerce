@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="990" viewBox="0 0 1440 990">
+<title>S-Mart CI and gated CD</title>
+<defs>
+<marker id="a0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+<path d="M0 0L7 3.5L0 7Z" fill="#2854bb"/>
+</marker>
+<marker id="a1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+<path d="M0 0L7 3.5L0 7Z" fill="#08756f"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="1440" height="990" rx="0" fill="#f5f8fc" stroke="#f5f8fc" stroke-width="2"/>
+<rect x="0" y="0" width="1440" height="96" rx="0" fill="#132946" stroke="#132946" stroke-width="2"/>
+<text x="42" y="62" text-anchor="start" font-family="Arial" font-weight="700" font-size="38" fill="white">S-Mart   /   GitHub Actions</text>
+<text x="1398" y="59" text-anchor="end" font-family="Arial" font-weight="700" font-size="20" fill="#bcd8f2">VERIFY   +   RELEASE     /     us-east-1</text>
+<text x="42" y="147" text-anchor="start" font-family="Arial" font-weight="700" font-size="23" fill="#2854bb">01   VERIFY     /     GitHub-hosted runners    •    no AWS credentials</text>
+<rect x="42" y="230" width="327" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="64" y="268" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#2854bb">Triggers</text>
+<text x="64" y="304" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Push or pull request</text>
+<text x="64" y="333" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Reusable workflow call</text>
+<rect x="451" y="171" width="475" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="473" y="209" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#2854bb">validate   /   infrastructure</text>
+<text x="473" y="245" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">cfn-lint  ·  kubeconform 1.36</text>
+<text x="473" y="274" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">actionlint  ·  Bash syntax</text>
+<rect x="451" y="317" width="475" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="473" y="355" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#2854bb">image   /   container</text>
+<text x="473" y="391" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Build linux/amd64  ·  unit tests</text>
+<text x="473" y="420" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Read-only root  ·  HTTP smoke test</text>
+<rect x="1012" y="230" width="386" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="1034" y="268" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#2854bb">Both checks pass</text>
+<text x="1034" y="304" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Report status to GitHub</text>
+<text x="1034" y="333" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Push and PR runs stop here</text>
+<path d="M369 293H408V234H442" stroke="#2854bb" stroke-width="4" fill="none" marker-end="url(#a0)"/>
+<path d="M408 293V380H442" stroke="#2854bb" stroke-width="4" fill="none" marker-end="url(#a0)"/>
+<path d="M926 234H965V293H1004" stroke="#2854bb" stroke-width="4" fill="none" marker-end="url(#a0)"/>
+<path d="M926 380H965V293" stroke="#2854bb" stroke-width="4" fill="none" marker-end="url(#a0)"/>
+<rect x="24" y="477" width="1392" height="484" rx="22" fill="#e6f3f1" stroke="#c0dfdb" stroke-width="2"/>
+<text x="48" y="522" text-anchor="start" font-family="Arial" font-weight="700" font-size="23" fill="#08756f">02   RELEASE     /     Manual dispatch    •    AWS access required</text>
+<rect x="48" y="552" width="391" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="70" y="590" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">1   Gate on main</text>
+<text x="70" y="626" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">RELEASE  ·  enabled flag</text>
+<text x="70" y="655" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Account and distinct IAM roles</text>
+<rect x="523" y="552" width="390" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="545" y="590" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">2   Call Verify</text>
+<text x="545" y="626" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Same commit, both checks</text>
+<text x="545" y="655" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Failure blocks publishing</text>
+<rect x="996" y="552" width="394" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="1018" y="590" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">3   Publish   /   OIDC</text>
+<text x="1018" y="626" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Rebuild and test  ·  ECR push</text>
+<text x="1018" y="655" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Scan complete  ·  zero critical</text>
+<path d="M439 615H515" stroke="#08756f" stroke-width="4" fill="none" marker-end="url(#a1)"/>
+<path d="M913 615H988" stroke="#08756f" stroke-width="4" fill="none" marker-end="url(#a1)"/>
+<path d="M1193 678V734" stroke="#08756f" stroke-width="4" fill="none" marker-end="url(#a1)"/>
+<rect x="996" y="742" width="394" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="1018" y="780" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">4   Production approval</text>
+<text x="1018" y="816" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Reviewer checks SHA + digest</text>
+<text x="1018" y="845" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Operator starts one-job runner</text>
+<rect x="523" y="742" width="390" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="545" y="780" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">5   Deploy   /   OIDC</text>
+<text x="545" y="816" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Private EC2 runner  ·  kubectl</text>
+<text x="545" y="845" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Apply digest  ·  wait up to 6 min</text>
+<rect x="48" y="742" width="391" height="126" rx="16" fill="white" stroke="#cfdaeb" stroke-width="2"/>
+<text x="70" y="780" text-anchor="start" font-family="Arial" font-weight="700" font-size="24" fill="#08756f">6   Confirm rollout</text>
+<text x="70" y="816" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#132946">Check image and generation</text>
+<text x="70" y="845" text-anchor="start" font-family="Arial" font-weight="400" font-size="20" fill="#415973">Two ready, updated replicas</text>
+<path d="M996 805H921" stroke="#08756f" stroke-width="4" fill="none" marker-end="url(#a1)"/>
+<path d="M523 805H447" stroke="#08756f" stroke-width="4" fill="none" marker-end="url(#a1)"/>
+<text x="49" y="922" text-anchor="start" font-family="Arial" font-weight="700" font-size="22" fill="#132946">Operator handoff    /    Refresh ALB targets, verify both endpoints, then remove runner and SSM parameter.</text>
+</svg>

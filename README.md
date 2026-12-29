@@ -1,67 +1,54 @@
-# S-Mart on Amazon EKS
+# S-Mart · GitHub Actions CI/CD on Amazon EKS
 
-[![Verify](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml)
+[![Verify](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml) · [Release workflow](.github/workflows/release.yml) · [AWS architecture](#aws-infrastructure) · [Operator guide](docs/operations.md)
 
-S-Mart is a six-product marketplace deployed across two AWS Availability Zones. A browser request passes through an Application Load Balancer to a private Kubernetes pod. At checkout, Flask calculates the total from its catalog and saves the synthetic order in DynamoDB using EKS Pod Identity.
+S-Mart runs a containerized storefront on two private EKS workers behind an Application Load Balancer. This repository defines the AWS stacks, Kubernetes resources and GitHub Actions pipeline from commit checks to a digest-pinned rollout.
 
-[Architecture](#architecture) · [Deployment evidence](#deployment-evidence) · [Reproduce the lab](docs/operations.md) · [Application source](app/)
+**Delivery status.** CI runs on each push and pull request. Live CD is disabled. The AWS lab was deployed manually through a private Session Manager tunnel. The release workflow has not deployed to that account.
 
-![S-Mart running behind the AWS load balancer with a stoneware mug and canvas tote in the cart](docs/cart.jpg)
+## GitHub Actions pipeline
 
-*Captured through the lab ALB in us-east-1. Browser access was limited to one IPv4 address for a temporary exercise. No payments or shipping are involved.*
+[![Verify runs parallel infrastructure and container checks. Manual Release gates ECR publishing, production review and a private EKS rollout.](docs/pipeline.png)](docs/pipeline.png)
 
-## Deployment evidence
+[Vector pipeline diagram](docs/pipeline.svg) · [Passing CI run](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/runs/52593702779) · [Verify YAML](.github/workflows/verify.yml) · [Release YAML](.github/workflows/release.yml)
 
-| Check | Observed during the 29 December 2026 UTC lab |
+### Continuous integration
+
+| Parallel job | Checks and failure conditions |
 | --- | --- |
-| Cluster | EKS 1.36, private API, two Ready c7i-flex.large workers across us-east-1a and us-east-1b |
-| Workload | Two available replicas, one per worker after rebalancing. Both Pod Identity agents were ready. |
-| Browser | Both ALB targets healthy. The storefront returned HTTP 200, health returned OK and the catalog returned six products. |
-| Checkout | The internal Service accepted a mug and tote. A consistent DynamoDB read returned 3,700 cents in USD, including after replacing one pod. |
-| Image | Three offline tests passed. ECR basic scanning reported no findings for the deployed Alpine image at scan time. |
+| **validate** | Lint every CloudFormation template for us-east-1. Strictly validate Kubernetes 1.36 manifests with kubeconform. Run actionlint and parse every Bash script with bash -n. |
+| **image** | Build Linux amd64. Run the offline [unit tests](tests/store_test.py) and start Gunicorn as UID 10001 with a read-only root, no external network, dropped capabilities and a 16 MiB temporary filesystem. Check the storefront, health endpoint and six-product catalog. [Test script](scripts/check-image.sh) |
 
-[View the empty storefront capture](docs/storefront.jpg) · [Open the full cart screenshot](docs/cart.jpg)
+Both jobs use GitHub-hosted runners and read-only repository permissions. Neither job authenticates to AWS. Push and PR runs end here. A release calls both jobs again on the selected commit.
 
-The browser screenshots show the deployed UI. The database check used a separate synthetic API request. No permanent public demo is maintained.
+### Controlled delivery
 
-## Architecture
+| Stage | Execution and evidence |
+| --- | --- |
+| **1 · Gate** | Dispatch Release from main with confirmation `RELEASE`. The gate requires `RELEASE_ENABLED=true`, a 12-digit account ID and distinct publisher and deployer role ARNs. Only one production release runs at a time. |
+| **2 · Verify** | The reusable Verify workflow must pass before the publish job can start. |
+| **3 · Publish** | Rebuild and test the exact release image. Exchange GitHub OIDC for the main-branch publisher role. Push to `commerce/store` using a commit, run ID and attempt tag. Wait for a complete ECR scan with zero critical findings. Pass the digest to Deploy. [Publish script](scripts/publish.sh) |
+| **4 · Approve** | The production environment must enforce independent review. An operator checks the commit and digest, then [starts a single-job EC2 runner](scripts/start-runner.sh) after GitHub records approval. Its unique registration is delivered through an SSM SecureString. |
+| **5 · Deploy** | The private runner assumes the production role via OIDC. An EKS access entry maps it to the [commerce release role](k8s/release-access.yaml). Apply the image by digest, wait up to six minutes and check the Deployment image, observed generation and two updated, ready, available replicas. [Deploy script](scripts/deploy.sh) |
+| **6 · Operator handoff** | [Refresh the ALB targets](scripts/prepare-browser.sh) after pod IP changes. Review and execute the change set, verify both targets and test the browser URL. [Remove the runner and parameter](scripts/remove-runner.sh) even on failure. |
+
+**Activation prerequisites.** Protect main, require both CI checks and configure production reviewers before connecting AWS. Provision the scoped [OIDC roles](infra/github.yaml), install Kubernetes RBAC and configure the [repository variables](docs/operations.md#4-protect-github-before-enabling-releases). The workflow does not provision AWS infrastructure or update static ALB targets automatically.
+
+## AWS infrastructure
 
 [![S-Mart ALB routing to private EKS pods in two zones, with DynamoDB writes through Pod Identity](docs/architecture.png)](docs/architecture.png)
 
 [Vector diagram](docs/architecture.svg) · [Deployment and recovery guide](docs/operations.md)
 
-- **Browser path.** The optional internet-facing ALB accepts HTTP on port 80 from one trusted /32. It checks /health and forwards directly to pod IPs on port 8080. The internal ClusterIP Service maps 80 to 8080 independently.
+- **Browser path.** The internet-facing ALB accepts HTTP on port 80 from one trusted /32. It checks /health and forwards directly to pod IPs on port 8080. The internal ClusterIP Service maps 80 to 8080 independently.
 - **Pod changes.** Targets are static. Refresh them after a rollout or replacement using [the change-set helper](scripts/prepare-browser.sh). A production deployment would need automatic target reconciliation, TLS and authentication.
 - **Network.** Each zone has a public subnet with a NAT gateway and a private subnet with a managed worker. The Kubernetes API stays private. Control plane logs go to CloudWatch for 14 days.
 - **Order storage.** The store role grants only DynamoDB PutItem on the orders table. Conditional writes protect existing keys and point-in-time recovery is enabled.
 
-## What changed during deployment
-
-1. The account rejected t3.large. Both live Auto Scaling groups were temporarily overridden to c7i-flex.large. The cluster template now defaults to the working size for fresh stacks. Review replacement effects before updating existing groups.
-2. Critical scan findings blocked the initial images. The deployed build uses Python 3.12 Alpine with updated packages. Its digest was `sha256:8afa24ee53789bf505a41448ceb60939c2c78381bc178ffa184003afb8f4420d`. Rebuilds may differ, so scan each new image.
-3. Gunicorn could not start with a read-only root filesystem. A 16 MiB memory-backed /tmp volume lets it create temporary files while retaining the read-only root and non-root user.
-
-## GitHub Actions
-
-The recorded deployment used a temporary private EC2 build host, a Systems Manager tunnel and an operator-driven rollout. The host was removed after verification. The optional workflow below is a separate delivery path. Pushes run verification only.
-
-| Stage | What happens | Evidence |
-| --- | --- | --- |
-| Source | Check out the selected commit. Releases require main. | Commit SHA |
-| Validate | Check CloudFormation, Kubernetes, workflows and shell syntax. Run containerized tests with no network. | [Verify workflow](.github/workflows/verify.yml) |
-| Build | Build the Linux amd64 image on a GitHub-hosted runner. | [Dockerfile](app/Dockerfile) |
-| Publish | Assume a dedicated OIDC role, push an immutable tag to ECR and wait for a scan. Critical findings block deployment. | [Publish script](scripts/publish.sh) |
-| Approve | A production reviewer checks the commit, digest and scan summary. | [Manual release workflow](.github/workflows/release.yml) |
-| Deploy | A single-job EC2 runner assumes a separate role, applies the digest and checks the private EKS rollout. | [Deployment script](scripts/deploy.sh) |
-
-Publishing and deployment require a manual dispatch and explicit enablement. Configure the protected GitHub environment before enabling releases. An operator starts the disposable runner after approval. This keeps AWS infrastructure creation separate from application delivery.
-
-## Infrastructure map
-
 | Layer | Files |
 | --- | --- |
 | Browser access and target refresh | [ALB](infra/browser.yaml) · [Change set](scripts/prepare-browser.sh) |
-| Optional lab access | [Operator role](infra/operator.yaml) · [Temporary build host](infra/build-host.yaml) |
+| Manual lab access | [Operator role](infra/operator.yaml) · [Temporary build host](infra/build-host.yaml) |
 | Subnets, routes, NAT and security groups | [Network](infra/network.yaml) |
 | Control plane, workers, Pod Identity agent and logs | [Cluster](infra/cluster.yaml) |
 | ECR, DynamoDB and workload IAM | [Services](infra/services.yaml) |
@@ -69,11 +56,21 @@ Publishing and deployment require a manual dispatch and explicit enablement. Con
 | Namespace, Service, disruption budget and RBAC | [Platform](k8s/platform.yaml) · [Release access](k8s/release-access.yaml) |
 | Replicas, probes, resource limits and image substitution | [Deployment](k8s/store.yaml) |
 
-## Acceptance scenario
+## Deployment evidence
 
-From inside the cluster, open the catalog or call `GET /products`. Submit one mug and one tote to `POST /orders`. The API should calculate **$37.00** and return an order ID. Confirm the DynamoDB item, replace one pod and verify that the order survives. Record actual timing and availability during the test.
+During the 29 December 2026 UTC lab, both managed node groups were active in us-east-1a and us-east-1b. Both Pod Identity agents were ready. The ALB reported two healthy targets and the storefront returned HTTP 200. The temporary EC2 build host and tunnel were removed after verification.
 
-The sample [storefront](app/index.html) supports search, seller listings and a browser cart. Orders are synthetic. The service does not authenticate customers, process payments or reserve inventory. Use private test traffic and avoid retrying unconfirmed orders.
+| Live storefront | Browser cart |
+| --- | --- |
+| [![Catalog served by the two-zone ALB](docs/storefront.jpg)](docs/storefront.jpg) | [![S-Mart cart on the deployed application](docs/cart.jpg)](docs/cart.jpg) |
+
+These screenshots came from the IP-restricted lab endpoint. The exercise used synthetic data and a temporary URL.
+
+## What changed during deployment
+
+1. The account rejected t3.large. Both live Auto Scaling groups were temporarily overridden to c7i-flex.large. The cluster template now defaults to the working size for fresh stacks. Review replacement effects before updating existing groups.
+2. Critical scan findings blocked the initial images. The deployed build uses Python 3.12 Alpine with updated packages. Its digest was `sha256:8afa24ee53789bf505a41448ceb60939c2c78381bc178ffa184003afb8f4420d`. Rebuilds may differ, so scan each new image.
+3. Gunicorn could not start with a read-only root filesystem. A 16 MiB memory-backed /tmp volume lets it create temporary files while retaining the read-only root and non-root user.
 
 ## Before provisioning
 

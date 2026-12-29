@@ -37,7 +37,7 @@ aws cloudformation deploy --no-execute-changeset --stack-name smart-cluster \
 aws cloudformation deploy --no-execute-changeset --stack-name smart-services \
   --template-file infra/services.yaml --capabilities CAPABILITY_IAM
 
-# Optional for GitHub releases only
+# CI/CD trust stack. Run only after completing the repository controls in section 4.
 aws cloudformation deploy --no-execute-changeset --stack-name smart-github \
   --template-file infra/github.yaml --capabilities CAPABILITY_IAM
 ```
@@ -131,7 +131,7 @@ Set CHANGE_SET_ARN to the helper's returned ARN before reviewing it. Require two
 
 ## 4. Protect GitHub before enabling releases
 
-1. Protect main and require review for workflows, infrastructure, scripts and manifests. Restrict who can edit Actions variables and repository settings.
+1. Protect main, require the validate and image checks, and require review for workflows, infrastructure, scripts and manifests. Restrict who can edit Actions variables and repository settings.
 2. Create an environment named `production`. Limit deployments to main, require an independent reviewer and prevent self-review and bypass where available. The deploy role trusts this environment. Branch restrictions on the environment are essential.
 3. Read the role ARNs from `aws cloudformation describe-stacks --stack-name smart-github --query 'Stacks[0].Outputs'`. Set repository Actions variables `AWS_ACCOUNT_ID`, `PUBLISH_ROLE_ARN` and `DEPLOY_ROLE_ARN`. Do not save AWS access keys in GitHub.
 4. This is a public repo. Require approval for all outside contributors, review pending workflows and never authorize untrusted code on a private runner. A unique label routes a job but is not an authorization boundary. If access cannot be isolated, leave releases disabled and use a restricted private delivery repository with separately reviewed OIDC trust.
@@ -161,24 +161,15 @@ Use a fresh dispatch for a new release. Disable `RELEASE_ENABLED` at the end of 
 
 ## 6. Verify and recover
 
-```bash
-kubectl -n commerce get pods -o wide
-kubectl -n commerce rollout status deployment/store
-kubectl -n commerce exec -i deployment/store -- python - <<'PY'
-import json
-from urllib.request import urlopen
-base = 'http://store'
-print(urlopen(base + '/products', timeout=10).status)
-cart = {'items': [{'sku': sku, 'quantity': 1} for sku in ('mug', 'tote')]}
-headers = {'Content-Type': 'application/json'}
-from urllib.request import Request
-order = json.load(urlopen(Request(base + '/orders', json.dumps(cart).encode(), headers), timeout=15))
-assert order['totalCents'] == 3700
-print(order['orderId'])
-PY
-```
+After Deploy, compare the job summary digest with the Deployment image. Check node placement and ready endpoints before refreshing the static ALB target group. Repeat the browser verification after any rollback.
 
-Check the returned key in DynamoDB with an authorized operator role. Record pod names, worker zones, approved digest and UTC time. Delete one test pod by name, watch the replacement and check the original item again. Do not claim uninterrupted availability from a single pod replacement.
+```bash
+kubectl -n commerce rollout status deployment/store --timeout=6m
+kubectl -n commerce get deployment store -o jsonpath='{.spec.template.spec.containers[0].image}'
+kubectl -n commerce get pods -o wide
+kubectl -n commerce get endpointslices -l kubernetes.io/service-name=store
+kubectl get nodes -L topology.kubernetes.io/zone
+```
 
 | Symptom | Investigation |
 | --- | --- |
