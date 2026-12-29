@@ -1,25 +1,49 @@
-# S-Mart · AWS infrastructure and delivery on Amazon EKS
+# S-Mart on Amazon EKS
 
 [![Verify](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/workflows/verify.yml)
 
-S-Mart is a DevOps portfolio project for delivering a private marketplace across two Availability Zones. The workload lets operators test catalog availability, image rollouts and order writes through a real application path.
+S-Mart is a six-product marketplace deployed across two AWS Availability Zones. A browser request passes through an Application Load Balancer to a private Kubernetes pod. At checkout, Flask calculates the total from its catalog and saves the synthetic order in DynamoDB using EKS Pod Identity.
 
-**Deployment status** — AWS provisioning and live acceptance tests are pending. Pushing code runs verification only. No workflow creates the platform on push.
+[Architecture](#architecture) · [Deployment evidence](#deployment-evidence) · [Reproduce the lab](docs/operations.md) · [Application source](app/)
+
+![S-Mart running behind the AWS load balancer with a stoneware mug and canvas tote in the cart](docs/cart.jpg)
+
+*Captured through the lab ALB in us-east-1. Browser access was limited to one IPv4 address for a temporary exercise. No payments or shipping are involved.*
+
+## Deployment evidence
+
+| Check | Observed during the 29 December 2026 UTC lab |
+| --- | --- |
+| Cluster | EKS 1.36, private API, two Ready c7i-flex.large workers across us-east-1a and us-east-1b |
+| Workload | Two available replicas, one per worker after rebalancing. Both Pod Identity agents were ready. |
+| Browser | Both ALB targets healthy. The storefront returned HTTP 200, health returned OK and the catalog returned six products. |
+| Checkout | The internal Service accepted a mug and tote. A consistent DynamoDB read returned 3,700 cents in USD, including after replacing one pod. |
+| Image | Three offline tests passed. ECR basic scanning reported no findings for the deployed Alpine image at scan time. |
+
+[View the empty storefront capture](docs/storefront.jpg) · [Open the full cart screenshot](docs/cart.jpg)
+
+The browser screenshots show the deployed UI. The database check used a separate synthetic API request. No permanent public demo is maintained.
 
 ## Architecture
 
-[![S-Mart architecture showing GitHub Actions, two public and two private subnets, isolated EKS workers and regional DynamoDB](docs/architecture.png)](docs/architecture.png)
+[![S-Mart ALB routing to private EKS pods in two zones, with DynamoDB writes through Pod Identity](docs/architecture.png)](docs/architecture.png)
 
-[Full-resolution diagram](docs/architecture.png) · [Vector diagram](docs/architecture.svg) · [AWS deployment and recovery guide](docs/operations.md)
+[Vector diagram](docs/architecture.svg) · [Deployment and recovery guide](docs/operations.md)
 
-### Traffic and trust boundaries
+- **Browser path.** The optional internet-facing ALB accepts HTTP on port 80 from one trusted /32. It checks /health and forwards directly to pod IPs on port 8080. The internal ClusterIP Service maps 80 to 8080 independently.
+- **Pod changes.** Targets are static. Refresh them after a rollout or replacement using [the change-set helper](scripts/prepare-browser.sh). A production deployment would need automatic target reconciliation, TLS and authentication.
+- **Network.** Each zone has a public subnet with a NAT gateway and a private subnet with a managed worker. The Kubernetes API stays private. Control plane logs go to CloudWatch for 14 days.
+- **Order storage.** The store role grants only DynamoDB PutItem on the orders table. Conditional writes protect existing keys and point-in-time recovery is enabled.
 
-- **Networking.** The `10.60.0.0/16` VPC has one public and one private subnet per zone. Each private route table uses its own NAT gateway. No storefront ingress or public Kubernetes endpoint is configured.
-- **Compute.** Each zone has a managed node group with one encrypted, private t3.large worker by default. The store Deployment requires two zone domains. Its ClusterIP service sends HTTP traffic from port 80 to port 8080.
-- **Orders.** Both replicas use EKS Pod Identity to insert orders in the regional DynamoDB table. Only `PutItem` is granted to the workload. Point-in-time recovery is enabled. DynamoDB is outside the VPC and inside the AWS Region.
-- **Operations.** EKS API, authenticator and audit logs go to CloudWatch for 14 days. Application access logs go to container stdout. The disruption budget permits one voluntary disruption when both replicas are ready.
+## What changed during deployment
+
+1. The account rejected t3.large. Both live Auto Scaling groups were temporarily overridden to c7i-flex.large. The cluster template now defaults to the working size for fresh stacks. Review replacement effects before updating existing groups.
+2. Critical scan findings blocked the initial images. The deployed build uses Python 3.12 Alpine with updated packages. Its digest was `sha256:8afa24ee53789bf505a41448ceb60939c2c78381bc178ffa184003afb8f4420d`. Rebuilds may differ, so scan each new image.
+3. Gunicorn could not start with a read-only root filesystem. A 16 MiB memory-backed /tmp volume lets it create temporary files while retaining the read-only root and non-root user.
 
 ## GitHub Actions
+
+The recorded deployment used a temporary private EC2 build host, a Systems Manager tunnel and an operator-driven rollout. The host was removed after verification. The optional workflow below is a separate delivery path. Pushes run verification only.
 
 | Stage | What happens | Evidence |
 | --- | --- | --- |
@@ -36,6 +60,8 @@ Publishing and deployment require a manual dispatch and explicit enablement. Con
 
 | Layer | Files |
 | --- | --- |
+| Browser access and target refresh | [ALB](infra/browser.yaml) · [Change set](scripts/prepare-browser.sh) |
+| Optional lab access | [Operator role](infra/operator.yaml) · [Temporary build host](infra/build-host.yaml) |
 | Subnets, routes, NAT and security groups | [Network](infra/network.yaml) |
 | Control plane, workers, Pod Identity agent and logs | [Cluster](infra/cluster.yaml) |
 | ECR, DynamoDB and workload IAM | [Services](infra/services.yaml) |
@@ -51,6 +77,6 @@ The sample [storefront](app/index.html) supports search, seller listings and a b
 
 ## Before provisioning
 
-Read the [operator guide](docs/operations.md) for prerequisites, stack order, release controls, troubleshooting and teardown. EKS, two NAT gateways, EC2 workers, storage and logs incur charges. Use an isolated AWS account and review change sets before execution.
+Read the [operator guide](docs/operations.md) for prerequisites, stack order, release controls, troubleshooting and teardown. The ALB, public IPv4 addresses, EKS, two NAT gateways, EC2 workers, storage and logs incur charges. Use an isolated AWS account and review change sets before execution.
 
-Diagram assets use the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), [GitHub mark](https://brand.github.com/foundations/logo) and [Kubernetes resource icons](https://github.com/kubernetes/community/tree/main/icons).
+Diagram assets use the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) and [Kubernetes resource icons](https://github.com/kubernetes/community/tree/main/icons).

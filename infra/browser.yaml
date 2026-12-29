@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Temporary S-Mart browser access for one client network
+Parameters:
+  Client:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '[0-9.]+/32'
+  PublicA: {Type: AWS::EC2::Subnet::Id}
+  PublicB: {Type: AWS::EC2::Subnet::Id}
+  PodGroup: {Type: AWS::EC2::SecurityGroup::Id}
+  PodA: {Type: String}
+  PodB: {Type: String}
+Resources:
+  BrowserGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !ImportValue smart-Vpc
+      GroupDescription: S-Mart lab browser
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref Client}
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, DestinationSecurityGroupId: !Ref PodGroup}
+  StoreIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref PodGroup
+      SourceSecurityGroupId: !Ref BrowserGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+  AppLB:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internet-facing
+      Type: application
+      Subnets: [!Ref PublicA, !Ref PublicB]
+      SecurityGroups: [!Ref BrowserGroup]
+  StoreTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !ImportValue smart-Vpc
+      Protocol: HTTP
+      Port: 8080
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      Targets:
+        - Id: !Ref PodA
+        - Id: !Ref PodB
+  BrowserListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref AppLB
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref StoreTargets
+Outputs:
+  Address:
+    Value: !GetAtt AppLB.DNSName
+  Targets:
+    Value: !Ref StoreTargets

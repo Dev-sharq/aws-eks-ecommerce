@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Single-user operator role for the commerce EKS access entry
+Parameters:
+  OperatorUserArn:
+    Type: String
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:user/.+'
+Resources:
+  OperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Ref OperatorUserArn}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DescribeCommerce
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: eks:DescribeCluster
+                Resource: !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/commerce'
+Outputs:
+  OperatorRoleArn:
+    Value: !GetAtt OperatorRole.Arn

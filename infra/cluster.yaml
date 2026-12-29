@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: S-Mart private EKS API and one managed node group per zone
 Parameters:
+  WorkerInstanceType:
+    Type: String
+    Default: c7i-flex.large
+    Description: x86_64 instance type available in both zones
   OperatorRoleArn:
     Type: String
     AllowedPattern: 'arn:aws:iam::[0-9]{12}:role/.+'
@@ -96,7 +100,7 @@ Resources:
       ClusterName: !Ref Cluster
       NodeRole: !GetAtt WorkerRole.Arn
       Subnets: [!ImportValue smart-PrivateA]
-      InstanceTypes: [t3.large]
+      InstanceTypes: [!Ref WorkerInstanceType]
       AmiType: AL2023_x86_64_STANDARD
       ScalingConfig: {MinSize: 1, DesiredSize: 1, MaxSize: 2}
       LaunchTemplate:
@@ -108,7 +112,7 @@ Resources:
       ClusterName: !Ref Cluster
       NodeRole: !GetAtt WorkerRole.Arn
       Subnets: [!ImportValue smart-PrivateB]
-      InstanceTypes: [t3.large]
+      InstanceTypes: [!Ref WorkerInstanceType]
       AmiType: AL2023_x86_64_STANDARD
       ScalingConfig: {MinSize: 1, DesiredSize: 1, MaxSize: 2}
       LaunchTemplate:
