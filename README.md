@@ -21,6 +21,12 @@ S-Mart runs a containerized storefront on two private EKS workers behind an Appl
 
 Both jobs use GitHub-hosted runners and read-only repository permissions. Neither job authenticates to AWS. Push and PR runs end here. A release calls both jobs again on the selected commit.
 
+### Successful CI run
+
+[Verify #6](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/runs/52594026499) passed on commit [7c6c3dd](https://github.com/Dev-sharq/aws-eks-ecommerce/commit/7c6c3dd6cae38884e20c84bdf6a5dc3bca07b7c6). The infrastructure checks took 34 seconds and the image checks took 18 seconds. This push ran CI only.
+
+[![GitHub Actions Verify run 6 showing successful validate and image jobs](docs/evidence/github-actions.jpg)](https://github.com/Dev-sharq/aws-eks-ecommerce/actions/runs/52594026499)
+
 ### Controlled delivery
 
 | Stage | Execution and evidence |
@@ -58,7 +64,21 @@ Both jobs use GitHub-hosted runners and read-only repository permissions. Neithe
 
 ## Deployment evidence
 
-During the 29 December 2026 UTC lab, both managed node groups were active in us-east-1a and us-east-1b. Both Pod Identity agents were ready. The ALB reported two healthy targets and the storefront returned HTTP 200. The temporary EC2 build host and tunnel were removed after verification.
+### AWS infrastructure checks
+
+These screenshots show a local report of AWS CLI results queried on 29 December 2026 at 19:21 UTC. Account identifiers, network addresses and resource ARNs were excluded and node group suffixes were redacted. Select a screenshot to read the full table.
+
+| Amazon EKS | Worker nodes |
+| --- | --- |
+| [![EKS 1.36 active with private API and active Pod Identity agent](docs/evidence/eks-cluster.jpg)](docs/evidence/eks-cluster.jpg) | [![Two running c7i-flex.large workers in different zones and two active node groups with zero health issues](docs/evidence/workers.jpg)](docs/evidence/workers.jpg) |
+| Private API enabled, public API disabled. | One worker in each of us-east-1a and us-east-1b. |
+
+| Amazon ECR | ALB target health |
+| --- | --- |
+| [![Immutable commerce/store repository and completed scan of the deployed Alpine image](docs/evidence/ecr.jpg)](docs/evidence/ecr.jpg) | [![Both port 8080 IP targets healthy across two zones](docs/evidence/alb-health.jpg)](docs/evidence/alb-health.jpg) |
+| The deployed image had zero findings at scan time. | Both targets passed the HTTP `/health` check on port 8080. |
+
+### Storefront
 
 | Live storefront | Browser cart |
 | --- | --- |
